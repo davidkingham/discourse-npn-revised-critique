@@ -313,8 +313,20 @@ export default class ProjectRevisionEditor extends Component {
   // drop; dragOver only updates the "above/below" hint so the user can
   // see where the card will land.
 
+  // Firefox doesn't let the mouse place the cursor in a text field that sits in
+  // a draggable element. So a card can't be dragged by its caption. The browser
+  // decides at the press, and "pointerdown" comes just before it.
+  @action
+  onPointerDown(event) {
+    event.currentTarget.draggable = !event.target.closest("input");
+  }
+
   @action
   onDragStart(cardId, event) {
+    // Words chosen in the caption are on the move, not the card.
+    if (event.target.closest?.("input")) {
+      return;
+    }
     event.dataTransfer.effectAllowed = "move";
     // Some browsers refuse to fire drag events without setData being called.
     event.dataTransfer.setData("text/plain", cardId);
@@ -571,12 +583,14 @@ export default class ProjectRevisionEditor extends Component {
 
         <ol class="project-revision-editor__cards" aria-live="polite">
           {{#each this.images key="id" as |card idx|}}
+            {{! eslint-disable ember/template-no-pointer-down-event-binding }}
             <li
               class="project-revision-editor__card
                 {{this.dragClassFor card.id}}"
               data-card-id={{card.id}}
               data-position={{idx}}
               draggable="true"
+              {{on "pointerdown" this.onPointerDown}}
               {{on "dragstart" (fn this.onDragStart card.id)}}
               {{on "dragover" (fn this.onDragOver card.id)}}
               {{on "dragleave" (fn this.onDragLeave card.id)}}

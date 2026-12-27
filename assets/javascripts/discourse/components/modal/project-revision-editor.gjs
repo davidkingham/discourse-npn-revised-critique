@@ -14,6 +14,12 @@ import DButton from "discourse/ui-kit/d-button";
 import DModal from "discourse/ui-kit/d-modal";
 import DModalCancel from "discourse/ui-kit/d-modal-cancel";
 import { i18n } from "discourse-i18n";
+import {
+  HOLD_MS,
+  keepUnsentRevision,
+  takeUnsentRevision,
+  unsentRevisionKey,
+} from "../../lib/unsent-revisions";
 
 const HARD_IMAGE_LIMIT = 12;
 
@@ -39,13 +45,16 @@ function normalizeBaselineImages(images) {
 }
 
 export default class ProjectRevisionEditor extends Component {
+  @service modal;
   @service router;
   @service siteSettings;
 
   @tracked images = [];
   @tracked note = "";
   @tracked submitting = false;
+  @tracked held = false;
   @tracked errorMessage = null;
+  @tracked restored = false;
 
   // The photographer's hang for this version (layout, look, print sizes),
   // edited on the same wall as in the project form. The editor and the
@@ -83,6 +92,12 @@ export default class ProjectRevisionEditor extends Component {
     uploadDone: (upload) => this.routeUpload(upload),
   });
 
+  // Set by Cancel and by a sent revision: nothing is left to keep.
+  finished = false;
+
+  // Fixed when the window opens: the topic can change while it's open.
+  key = unsentRevisionKey(this.topic, this.mode);
+
   constructor() {
     super(...arguments);
     this.loadBaseline();
@@ -91,6 +106,19 @@ export default class ProjectRevisionEditor extends Component {
   willDestroy() {
     super.willDestroy(...arguments);
     this.uppyUpload?.teardown?.();
+    // While it is being sent, save() decides.
+    if (
+      !this.finished &&
+      !this.submitting &&
+      JSON.stringify(this.work) !== this.baseline
+    ) {
+      keepUnsentRevision(this.key, this.work);
+    }
+  }
+
+  // Everything the photographer can change in this window.
+  get work() {
+    return { images: this.images, note: this.note, hang: this.hang };
   }
 
   get topic() {
@@ -239,11 +267,17 @@ export default class ProjectRevisionEditor extends Component {
       baseline = editor.latest || editor.original || { images: [], note: "" };
     }
 
-    this.images = normalizeBaselineImages(baseline.images);
-    // Start from the hang readers see now (the latest revision's, or the
-    // original submission's).
-    this.hang = this.topic?.npn_project_images?.hang ?? null;
-    this.note = this.isReplaceMode ? baseline.note || "" : "";
+    const start = {
+      images: normalizeBaselineImages(baseline.images),
+      note: this.isReplaceMode ? baseline.note || "" : "",
+      // Start from the hang readers see now (the latest revision's, or the
+      // original submission's).
+      hang: this.topic?.npn_project_images?.hang ?? null,
+    };
+    this.baseline = JSON.stringify(start);
+    const unsent = takeUnsentRevision(this.key);
+    this.restored = !!unsent;
+    Object.assign(this, unsent ?? start);
 
     if (this.images.length === 0) {
       // No baseline images — the editor still opens but a save will
@@ -498,6 +532,8 @@ export default class ProjectRevisionEditor extends Component {
       return;
     }
     this.submitting = true;
+    this.held = true;
+    const release = setTimeout(() => (this.held = false), HOLD_MS);
     this.errorMessage = null;
 
     try {
@@ -506,6 +542,7 @@ export default class ProjectRevisionEditor extends Component {
         `/revised-critique-image/topics/${this.topic.id}/project-revisions`,
         {
           type: "POST",
+          ignoreUnsent: false, // or a dropped connection never counts as failed
           data: {
             mode: this.mode,
             note: this.note.trim(),
@@ -522,9 +559,19 @@ export default class ProjectRevisionEditor extends Component {
 
       // Close BEFORE refreshing so the modal is fully unmounted by
       // the time the route re-renders the topic.
-      this.args.closeModal();
-      this.router.refresh();
+      this.finished = true;
+      // Someone who left this window while it was sending may have opened
+      // another one since. Loading the topic again would close that one too.
+      if (!this.isDestroying) {
+        this.args.closeModal();
+      }
+      if (!this.modal.activeModal) {
+        this.router.refresh();
+      }
     } catch (e) {
+      if (this.isDestroying) {
+        keepUnsentRevision(this.key, this.work);
+      }
       const body = e?.jqXHR?.responseJSON || {};
       const messages = body.errors || [];
       this.errorMessage =
@@ -532,8 +579,16 @@ export default class ProjectRevisionEditor extends Component {
         i18n("discourse_revised_critique_image.project_editor.error_generic");
       popupAjaxError(e);
     } finally {
+      clearTimeout(release);
+      this.held = false;
       this.submitting = false;
     }
+  }
+
+  @action
+  cancel() {
+    this.finished = true;
+    this.args.closeModal();
   }
 
   <template>
@@ -541,11 +596,18 @@ export default class ProjectRevisionEditor extends Component {
       class="project-revision-editor -large"
       @title={{this.title}}
       @closeModal={{@closeModal}}
+      @dismissable={{not this.held}}
     >
       <:body>
         <p class="project-revision-editor__description">
           {{i18n "discourse_revised_critique_image.project_editor.description"}}
         </p>
+
+        {{#if this.restored}}
+          <p class="project-revision-editor__restored">
+            {{i18n "discourse_revised_critique_image.restored"}}
+          </p>
+        {{/if}}
 
         <div class="project-revision-editor__note">
           <label
@@ -738,7 +800,9 @@ export default class ProjectRevisionEditor extends Component {
           @disabled={{not this.canSave}}
           @translatedLabel={{this.submitLabel}}
         />
-        <DModalCancel @close={{@closeModal}} />
+        {{#unless this.submitting}}
+          <DModalCancel @close={{this.cancel}} />
+        {{/unless}}
       </:footer>
     </DModal>
   </template>

@@ -169,9 +169,10 @@ describe "Project revision editor flow" do
 
       within(cards[0]) { find(".project-revision-editor__card-move-down").click }
 
-      cards_after = page.all(".project-revision-editor__card", minimum: 2)
-      expect(cards_after[0]["data-card-id"]).to eq(second_id_before)
-      expect(cards_after[1]["data-card-id"]).to eq(first_id_before)
+      card = ".project-revision-editor__card"
+      expect(page).to have_css(
+        "#{card}[data-card-id='#{second_id_before}'] ~ #{card}[data-card-id='#{first_id_before}']",
+      )
     end
 
     it "exposes the draggable attribute and drag handler hooks on each card" do

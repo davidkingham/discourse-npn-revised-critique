@@ -6,12 +6,20 @@ import { service } from "@ember/service";
 import UppyImageUploader from "discourse/components/uppy-image-uploader";
 import { ajax } from "discourse/lib/ajax";
 import { popupAjaxError } from "discourse/lib/ajax-error";
+import { not } from "discourse/truth-helpers";
 import DButton from "discourse/ui-kit/d-button";
 import DModal from "discourse/ui-kit/d-modal";
 import DModalCancel from "discourse/ui-kit/d-modal-cancel";
 import { i18n } from "discourse-i18n";
+import {
+  HOLD_MS,
+  keepUnsentRevision,
+  takeUnsentRevision,
+  unsentRevisionKey,
+} from "../../lib/unsent-revisions";
 
 export default class RevisedImageModal extends Component {
+  @service modal;
   @service router;
   @service siteSettings;
 
@@ -19,6 +27,44 @@ export default class RevisedImageModal extends Component {
   @tracked uploadedUploadId;
   @tracked note = "";
   @tracked submitting = false;
+  @tracked held = false;
+  @tracked restored = false;
+
+  // Set by Cancel and by a sent revision: nothing is left to keep.
+  finished = false;
+
+  // Fixed when the window opens: the topic can change while it's open.
+  key = unsentRevisionKey(this.topic, this.mode);
+
+  constructor() {
+    super(...arguments);
+    const unsent = takeUnsentRevision(this.key);
+    if (unsent) {
+      Object.assign(this, unsent);
+      this.restored = true;
+    }
+  }
+
+  willDestroy() {
+    super.willDestroy(...arguments);
+    // While it is being sent, submit() decides.
+    if (
+      !this.finished &&
+      !this.submitting &&
+      (this.uploadedUploadId || this.note.trim())
+    ) {
+      this.keepWork();
+    }
+  }
+
+  keepWork() {
+    const { uploadedImageUrl, uploadedUploadId, note } = this;
+    keepUnsentRevision(this.key, {
+      uploadedImageUrl,
+      uploadedUploadId,
+      note,
+    });
+  }
 
   get topic() {
     return this.args.model.topic;
@@ -105,9 +151,12 @@ export default class RevisedImageModal extends Component {
     }
 
     this.submitting = true;
+    this.held = true;
+    const release = setTimeout(() => (this.held = false), HOLD_MS);
     try {
       await ajax(`/revised-critique-image/topics/${this.topic.id}/revisions`, {
         type: "POST",
+        ignoreUnsent: false, // or a dropped connection never counts as failed
         data: {
           upload_id: this.uploadedUploadId,
           note: this.note.trim(),
@@ -115,13 +164,31 @@ export default class RevisedImageModal extends Component {
         },
       });
 
-      this.args.closeModal();
-      this.router.refresh();
+      this.finished = true;
+      // Someone who left this window while it was sending may have opened
+      // another one since. Loading the topic again would close that one too.
+      if (!this.isDestroying) {
+        this.args.closeModal();
+      }
+      if (!this.modal.activeModal) {
+        this.router.refresh();
+      }
     } catch (e) {
+      if (this.isDestroying) {
+        this.keepWork();
+      }
       popupAjaxError(e);
     } finally {
+      clearTimeout(release);
+      this.held = false;
       this.submitting = false;
     }
+  }
+
+  @action
+  cancel() {
+    this.finished = true;
+    this.args.closeModal();
   }
 
   <template>
@@ -129,6 +196,7 @@ export default class RevisedImageModal extends Component {
       class="revised-image-modal"
       @title={{this.title}}
       @closeModal={{@closeModal}}
+      @dismissable={{not this.held}}
     >
       <:body>
         <p class="revised-image-modal__description">
@@ -138,6 +206,12 @@ export default class RevisedImageModal extends Component {
         {{#if this.isReplaceMode}}
           <p class="revised-image-modal__replace-helper">
             {{i18n "discourse_revised_critique_image.modal.replace_helper"}}
+          </p>
+        {{/if}}
+
+        {{#if this.restored}}
+          <p class="revised-image-modal__restored">
+            {{i18n "discourse_revised_critique_image.restored"}}
           </p>
         {{/if}}
 
@@ -200,7 +274,9 @@ export default class RevisedImageModal extends Component {
             this.submitLabelKey
           }}
         />
-        <DModalCancel @close={{@closeModal}} />
+        {{#unless this.submitting}}
+          <DModalCancel @close={{this.cancel}} />
+        {{/unless}}
       </:footer>
     </DModal>
   </template>

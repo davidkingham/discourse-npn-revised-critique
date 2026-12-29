@@ -184,6 +184,58 @@ describe "Project revision editor flow" do
       expect(page).to have_css(".project-revision-editor__card[draggable='true']", minimum: 2)
     end
 
+    context "with the mouse" do
+      let(:captions) { ".project-revision-editor__card-caption-input" }
+
+      def card_ids
+        page.all(".project-revision-editor__card", count: 2).map { |card| card["data-card-id"] }
+      end
+
+      def center_of(element)
+        element.evaluate_script(<<~JS)
+          (({ x, y, width, height }) => [x + width / 2, y + height / 2])(
+            this.getBoundingClientRect(),
+          )
+        JS
+      end
+
+      def drag(from, to)
+        page.driver.with_browser_page do |browser_page|
+          browser_page.mouse.move(*from)
+          browser_page.mouse.down
+          browser_page.mouse.move(*to, steps: 10)
+          browser_page.mouse.up
+        end
+      end
+
+      it "reorders cards by the photograph, also after a press in a caption" do
+        first, second = page.all(".project-revision-editor__card-thumb", count: 2).to_a
+        from, to = center_of(first), center_of(second)
+        expect(card_ids).to eq(%w[slot-a slot-b])
+
+        page.all(captions).first.click
+        drag(from, [to[0], to[1] + 20])
+        expect(page).to have_css("[data-position='0'][data-card-id='slot-b']")
+        expect(card_ids).to eq(%w[slot-b slot-a])
+      end
+
+      # With the card draggable, Firefox doesn't place the cursor there either.
+      it "chooses words in a caption, and leaves the cards where they are" do
+        first, second = page.all(captions, count: 2).to_a
+        first.set("The quiet middle of the marsh")
+        x, y = first.evaluate_script(<<~JS)
+          (({ x, y, height }) => [x, y + height / 2])(this.getBoundingClientRect())
+        JS
+        drag([x + 20, y], [x + 100, y])
+        chosen = "this.selectionEnd - this.selectionStart"
+        expect(first.evaluate_script(chosen)).to be > 3
+
+        drag([x + 60, y], center_of(second))
+        expect(card_ids).to eq(%w[slot-a slot-b])
+        expect(first.value).to eq("The quiet middle of the marsh")
+      end
+    end
+
     it "removes a card with the Remove button" do
       within(page.all(".project-revision-editor__card").first) do
         find(".project-revision-editor__card-remove").click

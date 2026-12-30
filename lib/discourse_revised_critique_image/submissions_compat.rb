@@ -103,11 +103,13 @@ module DiscourseRevisedCritiqueImage
       nil
     end
 
-    # The upload id of the wall picture drawn for the ORIGINAL submission.
+    # The upload id of the wall picture that the post shows for the ORIGINAL
+    # submission, or nil. The file's extension is left out: it can change later.
     def original_hang_image_upload_id(topic)
       submission = submission_for(topic)
       return nil unless submission.respond_to?(:hang_image_upload)
-      submission.hang_image_upload&.id
+      upload = submission.hang_image_upload
+      upload.id if upload && topic.first_post.raw.include?("upload://#{upload.base62_sha1}")
     rescue StandardError
       nil
     end

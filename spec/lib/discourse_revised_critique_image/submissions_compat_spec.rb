@@ -50,4 +50,30 @@ describe DiscourseRevisedCritiqueImage::SubmissionsCompat do
       )
     end
   end
+
+  describe ".original_hang_image_upload_id" do
+    fab!(:upload)
+    fab!(:topic)
+
+    # The plugin's own checks run without the submissions plugin.
+    before do
+      described_class.stubs(:submission_for).with(topic).returns(stub(hang_image_upload: upload))
+    end
+
+    it "is the wall picture that the post shows" do
+      Fabricate(:post, topic: topic, raw: "![Exhibition wall](#{upload.short_url})")
+      expect(described_class.original_hang_image_upload_id(topic)).to eq(upload.id)
+    end
+
+    it "is still found when the file's extension has changed" do
+      Fabricate(:post, topic: topic, raw: "![Exhibition wall](#{upload.short_url})")
+      upload.update!(extension: "webp")
+      expect(described_class.original_hang_image_upload_id(topic)).to eq(upload.id)
+    end
+
+    it "is nil when the post doesn't show it" do
+      Fabricate(:post, topic: topic, raw: "A project without a wall picture.")
+      expect(described_class.original_hang_image_upload_id(topic)).to be_nil
+    end
+  end
 end

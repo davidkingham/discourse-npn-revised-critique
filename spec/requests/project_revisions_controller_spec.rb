@@ -130,6 +130,56 @@ describe DiscourseRevisedCritiqueImage::ProjectRevisionsController do
       expect(response.status).to eq(422)
     end
 
+    describe "the original wall picture" do
+      fab!(:wall) { Fabricate(:upload, user: owner, original_filename: "exhibition.jpeg") }
+
+      before do
+        unless defined?(::DiscourseNpnSubmissions::Submission)
+          skip "needs discourse-npn-submissions"
+        end
+        first_post = topic.first_post
+        first_post.update_columns(
+          raw:
+            first_post
+              .raw
+              .sub("original generated content") { "![Exhibition wall](#{wall.short_url})" },
+        )
+      end
+
+      def create_record(picture)
+        ::DiscourseNpnSubmissions::Submission.create!(
+          user: owner,
+          topic_id: topic.id,
+          submission_type: "project",
+          status: "submitted",
+          data: {
+            method: "images",
+            hang_image_upload_id: picture.id,
+          },
+        )
+      end
+
+      def revise
+        post_revision(images: [image_param(id: "slot-a", upload_id: orig_upload_a.id)])
+        expect(response.status).to eq(200)
+        topic.first_post.reload.raw
+      end
+
+      it "stays through two revisions" do
+        create_record(wall)
+        expect(revise).to include(wall.short_url)
+        expect(revise).to include(wall.short_url)
+      end
+
+      it "gives way to the overview when the post doesn't show it" do
+        other = fab_upload("other.jpeg")
+        create_record(other)
+        raw = revise
+        expect(raw).not_to include(other.short_url)
+        expect(raw.scan("### Project Overview").size).to eq(2)
+      end
+    end
+
     it "appends Revision 1 with based_on=0 and 200" do
       new_a = fab_upload("rev1-a.jpeg")
       post_revision(

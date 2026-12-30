@@ -14,6 +14,8 @@ en:
       project_eligible_message: "You’ve received feedback on this project. You can create a revised version with updated images, order, captions, and notes."
       project_can_replace_or_add_message: "You’ve already shared a revised project. You can replace the latest version or add another round of changes."
       project_at_max_message: "You’ve reached the revision limit for this project, but you can still replace the latest revision if you need to correct it."
+      # At the top of a revision window that was closed before it was sent.
+      restored: "This is where you left off. Press Cancel to start over."
       project_editor:
         title_add_first: "Revise project"
         title_add_another: "Add another project revision"

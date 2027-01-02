@@ -22,6 +22,21 @@ module DiscourseRevisedCritiqueImage
   # before it existed simply omit the key; the renderer falls back to a live
   # Upload lookup and then to a bare "Revision N".
   class RevisionHistory
+    # Everything this class writes on a topic. The image-version schema number is
+    # shared with discourse-npn-submissions, so it isn't among them. MemberRevisions
+    # needs the whole list, or a field stays behind when an account is deleted.
+    FIELDS = [
+      REVISED_IMAGE_HISTORY,
+      REVISED_IMAGE_UPLOAD_ID,
+      REVISED_IMAGE_ADDED_AT,
+      REVISED_IMAGE_ADDED_BY_USER_ID,
+      REVISED_IMAGE_NOTE,
+      NpnMetadata::REVISION_COUNT,
+      NpnMetadata::LATEST_REVISION_UPLOAD_ID,
+      NpnMetadata::LATEST_REVISION_IMAGE_URL,
+      NpnMetadata::REVISION_IMAGES,
+    ].freeze
+
     def self.for(topic)
       new(topic)
     end

@@ -52,11 +52,13 @@ after_initialize do
   require_relative "lib/discourse_revised_critique_image/project_eligibility"
   require_relative "lib/discourse_revised_critique_image/npn_metadata"
   require_relative "lib/discourse_revised_critique_image/revision_history"
+  require_relative "lib/discourse_revised_critique_image/member_revisions"
   require_relative "lib/discourse_revised_critique_image/revision_adder"
   require_relative "lib/discourse_revised_critique_image/eligibility"
   require_relative "app/controllers/discourse_revised_critique_image/revisions_controller"
   require_relative "app/controllers/discourse_revised_critique_image/project_revisions_controller"
   require_relative "lib/extensions/topic_view_serializer_extension"
+  require_relative "lib/extensions/user_extension"
 
   Discourse::Application.routes.append do
     mount ::DiscourseRevisedCritiqueImage::Engine, at: "/revised-critique-image"
@@ -115,4 +117,14 @@ after_initialize do
   TopicList.preloaded_custom_fields << DiscourseRevisedCritiqueImage::NpnMetadata::LATEST_REVISION_IMAGE_URL
 
   TopicViewSerializer.prepend DiscourseRevisedCritiqueImage::TopicViewSerializerExtension
+
+  reloadable_patch { |plugin| User.prepend DiscourseRevisedCritiqueImage::UserExtension }
+
+  # Merging two accounts deletes the first one. Its revisions belong to the other from then on.
+  # Not `on`, which does nothing while the plugin is turned off. The deletion still would.
+  # rubocop:disable Discourse/Plugins/UsePluginInstanceOn
+  DiscourseEvent.on(:merging_users) do |source_user, target_user|
+    DiscourseRevisedCritiqueImage::MemberRevisions.reassign(source_user.id, target_user.id)
+  end
+  # rubocop:enable Discourse/Plugins/UsePluginInstanceOn
 end

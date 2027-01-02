@@ -35,6 +35,9 @@ module DiscourseRevisedCritiqueImage
   class ProjectRevisionHistory
     MAX_IMAGES_HARD_LIMIT = 12
 
+    # Everything this class writes on a topic. See RevisionHistory::FIELDS.
+    FIELDS = [PROJECT_REVISIONS_KEY, PROJECT_REVISIONS_SCHEMA_KEY].freeze
+
     def self.for(topic)
       new(topic)
     end

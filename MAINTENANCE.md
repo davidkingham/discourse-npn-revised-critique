@@ -77,6 +77,32 @@ in this array.
 
 ---
 
+## Deleted accounts
+
+When an account is deleted, every revision by its member goes with it, for good:
+note, captions, file names and the rest of the entry (`MemberRevisions`). It hangs
+on `User`'s `before_destroy`, so it runs in the same transaction as the deletion,
+and also while the plugin is turned off.
+
+- It goes by the `user_id` in each entry, and not by who owns the topic. NPN's
+  staff give an emptied first post to an account of their own before they delete
+  the member's, so that the critiques under it stay.
+- Revisions by anyone else on the same topic stay, and the denormalised fields
+  then follow the last one that is left. That holds for words of the one who left
+  that the new owner saved again under their own name, too.
+- Posts are never touched. The revision blocks in the first post's text go when
+  staff empty that post, and its old versions when staff delete those. Discourse's
+  staff action log keeps the text from before staff edited a post.
+- When two accounts are merged, the revisions go to the one that is left.
+- A new field has to be added to `FIELDS` in `RevisionHistory` or
+  `ProjectRevisionHistory`, or it stays behind, and to `AUTHORED_LISTS` in
+  `MemberRevisions` if its entries have a `user_id`.
+
+Not covered: accounts that were deleted or merged before this was added, whose
+entries name an account that is gone, and accounts that are anonymized.
+
+---
+
 ## Endpoints
 
 Both endpoints live under the `/revised-critique-image` mount point.
@@ -523,6 +549,7 @@ changelogs / `git log -- frontend/discourse/app/lib/`.
 | Template helpers in `discourse/truth-helpers` (`eq`, `not`) | Editor template | `modal/project-revision-editor.gjs` | Rename of the package or export. Symptom: build failure. |
 | `TopicViewSerializer.prepend` | Exposes `can_*` booleans + history + editor baseline | `lib/extensions/topic_view_serializer_extension.rb` | If TVS migrates to a contract serializer, our prepend stops adding attributes. Symptom: banner never appears even though Eligibility allows. Probe: hit `/t/<slug>/<id>.json` and check the response keys. |
 | `PostRevisor#revise!` flag set | Single-image + project flows | `lib/discourse_revised_critique_image/revision_adder.rb`, `project_revision_adder.rb` | Rename of `skip_validations`, `bypass_bump`, `skip_revision`, or `:title` field → silent edit failures. |
+| `User.before_destroy`, `DiscourseEvent` `:merging_users` | Revisions go with a deleted account, and to the other one in a merge | `lib/extensions/user_extension.rb`, `plugin.rb` | If `UserDestroyer` stops calling `user.destroy`, notes stay readable after the account is gone. If `:merging_users` is renamed, a merge deletes the revisions. `member_revisions_spec.rb` fails in both cases. |
 | `Guardian#can_edit?(first_post)` | Authorization defence-in-depth | Both controllers | New gates (silenced groups, locked posts) inherited automatically; watch for the banner suddenly disappearing for users who used to see it. |
 | `Upload#short_url` + `link_post_uploads` | Image markdown insertion + S3 access control | Both adders | Plugin relies on "fresh upload referenced for the first time in the first post inherits `access_control_post_id`" (`app/models/concerns/has_post_upload_references.rb`). Contract changes can break secure-upload visibility for non-OP viewers. |
 | `RateLimiter` API | Both endpoints | Both controllers | `RateLimiter.new(user, key, max, period).performed!`. Constructor signature has shifted before. |
